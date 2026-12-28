@@ -1,19 +1,31 @@
 name: Supabase Keep-Alive
 
+# Upserts a single row in the `keepalive` table (see migrations/0018_keepalive.sql)
+# so the free-tier Supabase project sees write activity. The migration must be
+# applied before this workflow will pass.
+
 on:
   schedule:
-    - cron: '0 8 */5 * *'  # every 5 days at 08:00 UTC
+    - cron: '0 8 * * 1,4'  # Mondays and Thursdays at 08:00 UTC
   workflow_dispatch:         # allow manual trigger
 
 jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping Supabase
+      - name: Write keepalive row
         run: |
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-            "https://jcrmkxlzqewwqugkwlww.supabase.co/rest/v1/users?limit=1" \
-            -H "apikey: sb_publishable_VArDAA7V8Gg-Xi20vj7zkw_NiidAk_Q" \
-            -H "Authorization: Bearer sb_publishable_VArDAA7V8Gg-Xi20vj7zkw_NiidAk_Q")
-          echo "Supabase ping status: $STATUS"
-          [ "$STATUS" = "200" ] || exit 1
+          KEY="sb_publishable_VArDAA7V8Gg-Xi20vj7zkw_NiidAk_Q"
+          NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          STATUS=$(curl -s -o response.txt -w "%{http_code}" -X POST \
+            "https://jcrmkxlzqewwqugkwlww.supabase.co/rest/v1/keepalive?on_conflict=id" \
+            -H "apikey: $KEY" \
+            -H "Authorization: Bearer $KEY" \
+            -H "Content-Type: application/json" \
+            -H "Prefer: resolution=merge-duplicates,return=minimal" \
+            -d "{\"id\":1,\"pinged_at\":\"$NOW\"}")
+          echo "Supabase keepalive write status: $STATUS"
+          case "$STATUS" in
+            2??) ;;
+            *) cat response.txt; exit 1 ;;
+          esac
